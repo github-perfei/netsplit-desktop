@@ -1,0 +1,152 @@
+{
+  "egress": {
+    "company_mode": "auto",
+    "company_ethernet_alias": "以太网",
+    "company_wifi_ssid": "office",
+    "external_mode": "wifi_hotspot",
+    "wlan_interface": "WLAN",
+    "usb_adapter_alias": "",
+    "upstream_proxy_url": "http://127.0.0.1:7890"
+  },
+  "networks": {
+    "company": {
+      "label": "公司WiFi(office)",
+      "ssid": "office",
+      "profiles": ["office"]
+    },
+    "hotspot": {
+      "label": "手机热点",
+      "ssid": "MyHotspot",
+      "profiles": ["MyHotspot"]
+    }
+  },
+  "switch_timeout_sec": 12,
+  "proxy": {
+    "host": "127.0.0.1",
+    "port": 17890,
+    "require_hotspot_ssid": true,
+    "auto_reconnect_hotspot": true,
+    "auto_reconnect_interval_sec": 8,
+    "dns_fallbacks": ["1.1.1.1", "8.8.8.8"],
+    "dns_cache_ttl_sec": 120
+  },
+  "routing": {
+    "mode": "strict_whitelist",
+    "strict_company_cidrs": [
+      "127.0.0.0/8",
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "100.64.0.0/10"
+    ],
+    "strict_company_domains": [
+      "corp.example.com",
+      "intranet.local",
+      "local",
+      "feishu.cn",
+      "feishuapp.cn",
+      "feishucdn.com",
+      "larkoffice.com",
+      "feishu.net"
+    ],
+    "hotspot_domains": [
+      "google.com",
+      "googleapis.com",
+      "gstatic.com",
+      "googleusercontent.com",
+      "googlevideo.com",
+      "ggpht.com",
+      "gvt1.com",
+      "gvt2.com",
+      "1e100.net",
+      "youtube.com",
+      "ytimg.com",
+      "youtu.be",
+      "deepmind.com",
+      "deepmind.google",
+      "withgoogle.com",
+      "antigravity.google",
+      "firebaseio.com",
+      "appspot.com",
+      "android.com",
+      "chromium.org",
+      "pki.goog",
+      "recaptcha.net",
+      "g.co",
+      "goo.gl",
+      "openai.com",
+      "chatgpt.com",
+      "oaistatic.com",
+      "oaiusercontent.com",
+      "anthropic.com",
+      "claude.ai",
+      "huggingface.co",
+      "hf.co",
+      "perplexity.ai",
+      "x.ai",
+      "grok.com",
+      "poe.com",
+      "github.com",
+      "githubusercontent.com",
+      "githubassets.com",
+      "github.io",
+      "githubcopilot.com",
+      "stackoverflow.com",
+      "stackexchange.com",
+      "sstatic.net",
+      "reddit.com",
+      "redd.it",
+      "wikipedia.org",
+      "wikimedia.org",
+      "medium.com",
+      "arxiv.org",
+      "npmjs.org",
+      "pypi.org",
+      "pythonhosted.org",
+      "docker.io",
+      "docker.com",
+      "cloudflare.com",
+      "vercel.com",
+      "vercel.app",
+      "netlify.com",
+      "x.com",
+      "twitter.com",
+      "twimg.com",
+      "t.co",
+      "discord.com",
+      "discordapp.com",
+      "telegram.org",
+      "t.me",
+      "notion.so",
+      "figma.com",
+      "cursor.sh",
+      "cursor.com",
+      "vscode-cdn.net",
+      "context7.com",
+      "deepwiki.com"
+    ],
+    "log_routes": true
+  },
+  "ui": {
+    "theme": "light",
+    "start_proxy_on_launch": true
+  },
+  "custom_apps": [
+    {
+      "id": "chrome",
+      "name": "Chrome (分流专窗)",
+      "exe_path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "mode": "chromium",
+      "isolated_profile": true,
+      "extra_args": ""
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity (分流模式)",
+      "exe_path": "%LOCALAPPDATA%\\Programs\\antigravity\\Antigravity.exe",
+      "mode": "both",
+      "isolated_profile": false,
+      "extra_args": ""
+    }
+  ]
+}

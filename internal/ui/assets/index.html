@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NetSplit 双网智能分流</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 3h5v5" />
+            <path d="M8 3H3v5" />
+            <path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3" />
+            <path d="m15 9 6-6" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">NetSplit</div>
+          <div class="brand-sub">双网智能分流</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-tab="overview">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+          <span>总览控制</span>
+        </button>
+        <button class="nav-item" data-tab="rules">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>分流规则</span>
+          <span class="nav-badge" id="nav-rules-count">0</span>
+        </button>
+        <button class="nav-item" data-tab="logs">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+          <span>实时日志</span>
+          <span class="nav-badge" id="nav-logs-count">0</span>
+        </button>
+        <button class="nav-item" data-tab="apps">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 8l6 4-6 4V8z"/></svg>
+          <span>分流应用</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-pill" id="sidebar-proxy-pill">
+          <span class="dot gray" id="sidebar-dot"></span>
+          <div class="pill-text">
+            <div class="pill-title" id="sidebar-status-title">检查中...</div>
+            <div class="pill-sub" id="sidebar-status-sub">127.0.0.1:17890</div>
+          </div>
+        </div>
+        <button class="theme-btn" id="btn-theme-toggle" title="切换浅色 / 深色主题">
+          <span id="theme-icon">🌙</span>
+          <span id="theme-label">深色模式</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <main class="main-content">
+      <!-- Tab 1: Overview -->
+      <section class="tab-panel active" id="tab-overview">
+        <header class="page-header">
+          <div>
+            <h1>网络总览与快速控制</h1>
+            <p class="subtitle">严格隔离公司内网与飞书 · 外网白名单精准走手机 VPN · 免管理员零驱动</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-secondary" id="btn-wifi-toggle">
+              <span id="wifi-toggle-text">切换 Wi-Fi (office ↔ R)</span>
+            </button>
+            <button class="btn btn-primary" id="btn-proxy-toggle">启动分流代理</button>
+          </div>
+        </header>
+
+        <div class="alert-banner hidden" id="metric-warning-banner"></div>
+
+        <!-- Stats Strip -->
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">外网白名单放行</div>
+            <div class="stat-value text-blue" id="stat-hotspot">0</div>
+            <div class="stat-meta">当前活跃隧道 <span id="stat-active-hotspot">0</span></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">公司内网 / 默认有线</div>
+            <div class="stat-value text-green" id="stat-company">0</div>
+            <div class="stat-meta">当前活跃隧道 <span id="stat-active-company">0</span></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">严格隔离拦截</div>
+            <div class="stat-value text-amber" id="stat-blocked">0</div>
+            <div class="stat-meta">公司网不可达时绝不泄漏</div>
+          </div>
+        </div>
+
+        <!-- Dual Egress Cards -->
+        <div class="egress-grid">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-row">
+                <span class="badge badge-green">公司内网出口</span>
+                <span class="card-status-text" id="company-source-text">检测中...</span>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="form-row">
+                <label>公司出口策略</label>
+                <select id="cfg-company-mode">
+                  <option value="auto">自动优选（有线优先 → 断开仅降级到 office Wi-Fi）</option>
+                  <option value="adapter">仅使用指定有线网卡</option>
+                </select>
+              </div>
+              <div class="form-row two-col">
+                <div>
+                  <label>有线网卡名称</label>
+                  <select id="cfg-company-eth"></select>
+                </div>
+                <div>
+                  <label>公司 Wi-Fi SSID</label>
+                  <input type="text" id="cfg-company-ssid" placeholder="office" />
+                </div>
+              </div>
+              <div class="hint-text">所有私网 IP、短主机名（如 git-internal）、严格公司隔离域与飞书全域强制走此出口。</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-row">
+                <span class="badge badge-blue">外网 VPN 出口</span>
+                <span class="card-status-text" id="external-source-text">检测中...</span>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="form-row">
+                <label>外网连接形态</label>
+                <div class="segmented" id="external-mode-seg">
+                  <button type="button" data-mode="wifi_hotspot" class="active">Wi-Fi 热点</button>
+                  <button type="button" data-mode="usb_tether">USB 共享网卡</button>
+                  <button type="button" data-mode="upstream_proxy">上游代理端口</button>
+                </div>
+              </div>
+
+              <div id="ext-opt-wifi" class="ext-opt">
+                <div class="form-row two-col">
+                  <div>
+                    <label>无线网卡</label>
+                    <input type="text" id="cfg-wlan-iface" placeholder="WLAN" />
+                  </div>
+                  <div>
+                    <label>当前热点状态</label>
+                    <div class="readonly-box" id="wlan-live-box">--</div>
+                  </div>
+                </div>
+              </div>
+
+              <div id="ext-opt-usb" class="ext-opt hidden">
+                <div class="form-row">
+                  <label>手机 USB 共享网卡（留空自动识别 RNDIS）</label>
+                  <select id="cfg-usb-alias"></select>
+                </div>
+              </div>
+
+              <div id="ext-opt-upstream" class="ext-opt hidden">
+                <div class="form-row">
+                  <label>上游代理地址（如 adb forward 端口或手机局域网代理）</label>
+                  <input type="text" id="cfg-upstream-url" placeholder="http://127.0.0.1:7890 或 socks5://127.0.0.1:7890" />
+                </div>
+              </div>
+
+              <div class="card-actions-right">
+                <button class="btn btn-primary btn-sm" id="btn-save-egress">保存出口设置并热生效</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- System Toggles & Adapters -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">系统开关与当前物理网卡</div>
+            <div class="switch-group">
+              <label class="switch-item">
+                <input type="checkbox" id="chk-auto-reconnect" />
+                <span>有线在线时自动重连热点 R</span>
+              </label>
+              <label class="switch-item">
+                <input type="checkbox" id="chk-autostart" />
+                <span>开机自启（静默缩至托盘）</span>
+              </label>
+              <label class="switch-item">
+                <input type="checkbox" id="chk-require-ssid" />
+                <span>严格校验热点 SSID</span>
+              </label>
+            </div>
+          </div>
+          <div class="adapters-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>网卡名称</th>
+                  <th>类型</th>
+                  <th>状态</th>
+                  <th>IPv4 地址</th>
+                  <th>DNS 服务器</th>
+                  <th>Metric</th>
+                </tr>
+              </thead>
+              <tbody id="adapters-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 2: Rules -->
+      <section class="tab-panel" id="tab-rules">
+        <header class="page-header">
+          <div>
+            <h1>分流规则管理</h1>
+            <p class="subtitle">严格白名单模式：仅右侧外网白名单走热点/VPN，公司与飞书绝对隔离，其余默认走有线网</p>
+          </div>
+        </header>
+
+        <!-- Route tester -->
+        <div class="card tester-card">
+          <div class="tester-row">
+            <input type="text" id="route-test-input" placeholder="输入域名、完整 URL 或 IP 测试分流去向，例如 https://open.feishu.cn 或 daily-cloudcode-pa.googleapis.com" />
+            <button class="btn btn-primary" id="btn-route-test">测试路由</button>
+          </div>
+          <div class="tester-result hidden" id="route-test-result"></div>
+        </div>
+
+        <div class="rules-grid">
+          <!-- Hotspot Whitelist -->
+          <div class="card rule-col">
+            <div class="card-header">
+              <div>
+                <div class="card-title">外网热点白名单 <span class="count-pill" id="hotspot-count">0</span></div>
+                <div class="hint-text">支持粘贴完整 URL 自动提取域名，修改后秒级热生效</div>
+              </div>
+              <button class="btn btn-secondary btn-sm" id="btn-batch-hotspot">批量导入</button>
+            </div>
+            <div class="add-row">
+              <input type="text" id="add-hotspot-input" placeholder="输入域名或粘贴 URL（如 claude.ai）" />
+              <button class="btn btn-primary btn-sm" id="btn-add-hotspot">添加</button>
+            </div>
+            <div class="search-row">
+              <input type="text" id="search-hotspot" placeholder="搜索白名单域名..." />
+            </div>
+            <div class="tag-cloud" id="hotspot-tags"></div>
+          </div>
+
+          <!-- Strict Company Isolation -->
+          <div class="card rule-col">
+            <div class="card-header">
+              <div>
+                <div class="card-title">严格公司隔离域 <span class="count-pill" id="company-count">0</span></div>
+                <div class="hint-text">绝不走外网/热点（另含私网 10/172.16/192.168 与无点短主机名）</div>
+              </div>
+            </div>
+            <div class="add-row">
+              <input type="text" id="add-company-input" placeholder="输入公司或内网域名（如 internal.corp.com）" />
+              <button class="btn btn-secondary btn-sm" id="btn-add-company">添加</button>
+            </div>
+            <div class="search-row">
+              <input type="text" id="search-company" placeholder="搜索公司隔离域..." />
+            </div>
+            <div class="tag-cloud" id="company-tags"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 3: Live Logs -->
+      <section class="tab-panel" id="tab-logs">
+        <header class="page-header">
+          <div>
+            <h1>实时分流日志</h1>
+            <p class="subtitle">看到「默认走有线」的冷门外网域名，直接点右侧「+ 走热点」即可秒加白名单</p>
+          </div>
+          <div class="header-actions">
+            <label class="switch-item">
+              <input type="checkbox" id="chk-logs-pause" />
+              <span>暂停刷新</span>
+            </label>
+            <button class="btn btn-secondary btn-sm" id="btn-logs-clear">清空</button>
+          </div>
+        </header>
+
+        <div class="card logs-card">
+          <div class="logs-toolbar">
+            <div class="filter-pills" id="log-filter-pills">
+              <button class="pill-btn active" data-filter="all">全部</button>
+              <button class="pill-btn" data-filter="hotspot">走外网</button>
+              <button class="pill-btn" data-filter="company">走公司网</button>
+              <button class="pill-btn" data-filter="blocked">拦截/异常</button>
+            </div>
+            <input type="text" id="log-search" class="log-search" placeholder="过滤域名 / 原因 / IP..." />
+          </div>
+          <div class="logs-table-wrap">
+            <table class="data-table logs-table">
+              <thead>
+                <tr>
+                  <th style="width:76px">时间</th>
+                  <th style="width:68px">协议</th>
+                  <th>目标主机</th>
+                  <th style="width:92px">出口</th>
+                  <th style="width:155px">规则原因</th>
+                  <th>目标地址 / 网卡</th>
+                  <th style="width:96px">快捷操作</th>
+                </tr>
+              </thead>
+              <tbody id="logs-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 4: Apps -->
+      <section class="tab-panel" id="tab-apps">
+        <header class="page-header">
+          <div>
+            <h1>分流应用管理</h1>
+            <p class="subtitle">普通办公软件不用配置默认走网线；需用外网或混用的软件在此添加并一键生成桌面快捷方式</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-primary" id="btn-new-app">+ 新增分流软件</button>
+          </div>
+        </header>
+
+        <div class="apps-grid" id="apps-grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal: Batch Import -->
+  <div class="modal-backdrop hidden" id="modal-batch">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>批量添加外网白名单</h3>
+        <button class="icon-close" data-close="modal-batch">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint-text">每行一个域名或粘贴多条 URL（自动提取域名、去重，并自动屏蔽公司隔离域）：</p>
+        <textarea id="batch-textarea" rows="7" placeholder="https://example.org/path&#10;api.newservice.ai&#10;cdn.example.net"></textarea>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="modal-batch">取消</button>
+        <button class="btn btn-primary" id="btn-batch-submit">导入并热生效</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Add/Edit Custom App -->
+  <div class="modal-backdrop hidden" id="modal-app">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="modal-app-title">新增分流软件</h3>
+        <button class="icon-close" data-close="modal-app">×</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="app-edit-id" />
+        <div class="form-row">
+          <label>显示名称</label>
+          <input type="text" id="app-name" placeholder="例如：Cursor (分流模式)" />
+        </div>
+        <div class="form-row">
+          <label>程序路径 (.exe)</label>
+          <div class="add-row">
+            <input type="text" id="app-exe-path" placeholder="C:\...\App.exe" />
+            <button class="btn btn-secondary btn-sm" id="btn-browse-exe">浏览...</button>
+          </div>
+        </div>
+        <div class="form-row">
+          <label>代理注入方式</label>
+          <select id="app-mode">
+            <option value="both">环境变量 + 启动参数双注入（推荐：Antigravity / Electron / VS Code / Cursor）</option>
+            <option value="chromium">仅 Chromium 启动参数（推荐：Chrome / Edge 浏览器）</option>
+            <option value="env">仅注入 HTTP_PROXY / NO_PROXY 环境变量（CLI / 通用客户端）</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>额外启动参数（可选）</label>
+          <input type="text" id="app-extra-args" placeholder="一般留空即可" />
+        </div>
+        <div class="form-row">
+          <label class="switch-item">
+            <input type="checkbox" id="app-isolated-profile" />
+            <span>使用独立用户数据目录（--user-data-dir，适合浏览器与日常窗口共存）</span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="modal-app">取消</button>
+        <button class="btn btn-primary" id="btn-app-save">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
