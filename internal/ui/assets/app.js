@@ -39,38 +39,113 @@ function esc(s) {
     .replace(/"/g, "&quot;");
 }
 
-// Navigation
-document.querySelectorAll(".nav-item").forEach((btn) => {
+// ============================================
+// Navigation (Floating Capsule Sidebar)
+// ============================================
+document.querySelectorAll(".side-nav .nav-item[data-tab]").forEach((btn) => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".side-nav .nav-item[data-tab]").forEach((b) => b.classList.remove("active"));
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
     btn.classList.add("active");
     document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
   });
 });
 
-// Theme toggle
-function applyTheme(theme) {
-  document.documentElement.setAttribute("data-theme", theme === "dark" ? "dark" : "light");
-  document.getElementById("theme-icon").textContent = theme === "dark" ? "☀️" : "🌙";
-  document.getElementById("theme-label").textContent = theme === "dark" ? "浅色模式" : "深色模式";
+// ============================================
+// Appearance: 3-state Theme + Cockpit Color Packs + Win11 Titlebar
+// ============================================
+const systemDarkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+let selectedThemeMode = "system";
+let selectedThemeColor = "default";
+
+function resolveIsDark(mode) {
+  if (mode === "dark") return true;
+  if (mode === "light") return false;
+  return systemDarkQuery ? systemDarkQuery.matches : true;
 }
 
-document.getElementById("btn-theme-toggle").addEventListener("click", async () => {
-  const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
-  const next = cur === "dark" ? "light" : "dark";
-  applyTheme(next);
-  if (currentConfig) {
-    currentConfig.ui.theme = next;
-    try {
-      await api("/api/config", { method: "POST", body: JSON.stringify({ ui: currentConfig.ui }) });
-    } catch (e) {
-      toast(e.message, "error");
+function applyAppearance(themeMode, themeColor) {
+  selectedThemeMode = ["system", "light", "dark"].includes(themeMode) ? themeMode : "system";
+  selectedThemeColor = ["default", "nord", "tokyo-night", "catppuccin", "gruvbox", "everforest"].includes(themeColor)
+    ? themeColor
+    : "default";
+
+  const isDark = resolveIsDark(selectedThemeMode);
+  const root = document.documentElement;
+  root.setAttribute("data-theme", isDark ? "dark" : "light");
+  if (selectedThemeColor === "default") {
+    root.removeAttribute("data-theme-color");
+  } else {
+    root.setAttribute("data-theme-color", selectedThemeColor);
+  }
+
+  document.querySelectorAll("#theme-mode-seg .theme-mode-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.themeVal === selectedThemeMode);
+  });
+  document.querySelectorAll("#theme-color-grid .color-pack-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.colorVal === selectedThemeColor);
+  });
+
+  if (typeof window.netsplitSetDarkTitlebar === "function") {
+    window.netsplitSetDarkTitlebar(isDark).catch(() => {});
+  }
+}
+
+if (systemDarkQuery && systemDarkQuery.addEventListener) {
+  systemDarkQuery.addEventListener("change", () => {
+    if (selectedThemeMode === "system") {
+      applyAppearance("system", selectedThemeColor);
     }
+  });
+}
+
+async function persistAppearance(themeMode, themeColor) {
+  applyAppearance(themeMode, themeColor);
+  if (!currentConfig) return;
+  currentConfig.ui = Object.assign({}, currentConfig.ui || {}, {
+    theme: selectedThemeMode,
+    theme_color: selectedThemeColor,
+  });
+  try {
+    await api("/api/config", { method: "POST", body: JSON.stringify({ ui: currentConfig.ui }) });
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+const appearancePopover = document.getElementById("appearance-popover");
+const appearanceBtn = document.getElementById("btn-appearance-toggle");
+
+appearanceBtn.addEventListener("click", (ev) => {
+  ev.stopPropagation();
+  appearancePopover.classList.toggle("hidden");
+});
+
+appearancePopover.addEventListener("click", (ev) => {
+  ev.stopPropagation();
+});
+
+document.addEventListener("click", () => {
+  appearancePopover.classList.add("hidden");
+});
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") {
+    appearancePopover.classList.add("hidden");
   }
 });
 
-// Segmented control for external mode
+document.querySelectorAll("#theme-mode-seg .theme-mode-btn").forEach((btn) => {
+  btn.addEventListener("click", () => persistAppearance(btn.dataset.themeVal, selectedThemeColor));
+});
+
+document.querySelectorAll("#theme-color-grid .color-pack-btn").forEach((btn) => {
+  btn.addEventListener("click", () => persistAppearance(selectedThemeMode, btn.dataset.colorVal));
+});
+
+// ============================================
+// Segmented Control for External Mode
+// ============================================
 function setExternalModeUI(mode) {
   currentExternalMode = mode || "wifi_hotspot";
   document.querySelectorAll("#external-mode-seg button").forEach((b) => {
@@ -85,7 +160,9 @@ document.querySelectorAll("#external-mode-seg button").forEach((btn) => {
   btn.addEventListener("click", () => setExternalModeUI(btn.dataset.mode));
 });
 
-// Refresh status & adapters
+// ============================================
+// Refresh Status & Adapters
+// ============================================
 let configPopulated = false;
 
 async function refreshStatus() {
@@ -97,26 +174,33 @@ async function refreshStatus() {
 
     if (!currentConfig) {
       currentConfig = data.config;
-      applyTheme(currentConfig.ui?.theme || "light");
+      applyAppearance(currentConfig.ui?.theme || "system", currentConfig.ui?.theme_color || "default");
     }
 
-    // Sidebar status pill
     const dot = document.getElementById("sidebar-dot");
-    const stTitle = document.getElementById("sidebar-status-title");
-    const stSub = document.getElementById("sidebar-status-sub");
+    const sidebarTip = document.getElementById("sidebar-proxy-tooltip");
+    const headerProxyPill = document.getElementById("header-proxy-pill");
+    const headerStatusPill = document.getElementById("header-status-pill");
     const btnProxy = document.getElementById("btn-proxy-toggle");
+
+    const listenAddr = st.listen_addr || `${data.config.proxy.host}:${data.config.proxy.port}`;
+    headerProxyPill.textContent = listenAddr;
 
     if (st.running) {
       const extUp = st.external_source && st.external_source !== "未连接";
       dot.className = "dot " + (extUp ? "green" : "orange");
-      stTitle.textContent = extUp ? "分流代理运行中" : "运行中(外网未连)";
-      stSub.textContent = st.listen_addr || `${data.config.proxy.host}:${data.config.proxy.port}`;
+      sidebarTip.textContent = extUp
+        ? `分流代理运行中 · ${listenAddr}（点击停止）`
+        : `运行中(外网未连) · ${listenAddr}（点击停止）`;
+      headerStatusPill.textContent = extUp ? "分流运行中" : "等待外网";
+      headerStatusPill.className = "pill " + (extUp ? "pill-success" : "pill-warning");
       btnProxy.textContent = "停止分流代理";
       btnProxy.className = "btn btn-danger";
     } else {
       dot.className = "dot gray";
-      stTitle.textContent = "分流代理已停止";
-      stSub.textContent = `${data.config.proxy.host}:${data.config.proxy.port}`;
+      sidebarTip.textContent = `分流代理已停止 · ${listenAddr}（点击启动）`;
+      headerStatusPill.textContent = "代理已停止";
+      headerStatusPill.className = "pill pill-secondary";
       btnProxy.textContent = "启动分流代理";
       btnProxy.className = "btn btn-primary";
     }
@@ -152,7 +236,7 @@ async function refreshStatus() {
 
     document.getElementById("chk-autostart").checked = !!data.autostart;
 
-    // Populate adapters table
+    // Adapters table
     const tbody = document.getElementById("adapters-tbody");
     tbody.innerHTML = currentAdapters
       .map(
@@ -182,14 +266,13 @@ function syncConfigForms(cfg) {
   currentConfig = cfg;
   document.getElementById("cfg-company-mode").value = cfg.egress.company_mode || "auto";
   document.getElementById("cfg-company-ssid").value = cfg.egress.company_wifi_ssid || "office";
-  document.getElementById("cfg-wlan-iface").value = cfg.Egress?.wlan_interface || cfg.egress.wlan_interface || "WLAN";
+  document.getElementById("cfg-wlan-iface").value = cfg.egress.wlan_interface || "WLAN";
   document.getElementById("cfg-upstream-url").value = cfg.egress.upstream_proxy_url || "http://127.0.0.1:7890";
 
   document.getElementById("chk-auto-reconnect").checked = !!cfg.proxy.auto_reconnect_hotspot;
   document.getElementById("chk-require-ssid").checked = !!cfg.proxy.require_hotspot_ssid;
   setExternalModeUI(cfg.egress.external_mode || "wifi_hotspot");
 
-  // Populate ethernet & usb dropdowns
   const ethSel = document.getElementById("cfg-company-eth");
   const curEth = cfg.egress.company_ethernet_alias || "以太网";
   const ethNames = new Set([curEth]);
@@ -211,8 +294,10 @@ function syncConfigForms(cfg) {
   usbSel.innerHTML = opts.join("");
 }
 
-// Top controls
-document.getElementById("btn-proxy-toggle").addEventListener("click", async () => {
+// ============================================
+// Top & Sidebar Proxy Controls
+// ============================================
+async function toggleProxyAction() {
   try {
     const r = await api("/api/proxy/toggle", { method: "POST" });
     toast(r.stats.running ? "分流代理已启动" : "分流代理已停止", "success");
@@ -220,7 +305,10 @@ document.getElementById("btn-proxy-toggle").addEventListener("click", async () =
   } catch (e) {
     toast(e.message, "error");
   }
-});
+}
+
+document.getElementById("btn-proxy-toggle").addEventListener("click", toggleProxyAction);
+document.getElementById("btn-sidebar-proxy").addEventListener("click", toggleProxyAction);
 
 document.getElementById("btn-wifi-toggle").addEventListener("click", async () => {
   const btn = document.getElementById("btn-wifi-toggle");
@@ -280,7 +368,9 @@ document.getElementById("chk-autostart").addEventListener("change", async (ev) =
   }
 });
 
+// ============================================
 // Rules Page
+// ============================================
 function renderRules(routing) {
   if (!routing) return;
   const hotspotList = routing.hotspot_domains || [];
@@ -295,14 +385,14 @@ function renderRules(routing) {
   document.getElementById("hotspot-tags").innerHTML = hotspotList
     .filter((d) => !hFilter || d.toLowerCase().includes(hFilter))
     .map(
-      (d) => `<span class="dom-tag">${esc(d)}<button title="移出白名单" onclick="removeRule('hotspot','${esc(d)}')">×</button></span>`
+      (d) => `<span class="dom-tag">${esc(d)}<button type="button" title="移出白名单" onclick="removeRule('hotspot','${esc(d)}')">×</button></span>`
     )
     .join("");
 
   document.getElementById("company-tags").innerHTML = companyList
     .filter((d) => !cFilter || d.toLowerCase().includes(cFilter))
     .map(
-      (d) => `<span class="dom-tag">${esc(d)}<button title="移出隔离域" onclick="removeRule('company','${esc(d)}')">×</button></span>`
+      (d) => `<span class="dom-tag">${esc(d)}<button type="button" title="移出隔离域" onclick="removeRule('company','${esc(d)}')">×</button></span>`
     )
     .join("");
 }
@@ -391,7 +481,9 @@ document.getElementById("btn-batch-submit").addEventListener("click", async () =
   }
 });
 
+// ============================================
 // Live Logs
+// ============================================
 async function pollLogs() {
   if (document.getElementById("chk-logs-pause").checked) return;
   try {
@@ -411,6 +503,19 @@ async function pollLogs() {
 }
 
 function renderLogs() {
+  let cntHotspot = 0,
+    cntCompany = 0,
+    cntBlocked = 0;
+  for (const ev of allLogs) {
+    if (ev.egress === "hotspot") cntHotspot++;
+    else if (ev.egress === "company") cntCompany++;
+    else if (ev.egress === "blocked" || ev.egress === "error") cntBlocked++;
+  }
+  document.getElementById("log-cnt-all").textContent = allLogs.length;
+  document.getElementById("log-cnt-hotspot").textContent = cntHotspot;
+  document.getElementById("log-cnt-company").textContent = cntCompany;
+  document.getElementById("log-cnt-blocked").textContent = cntBlocked;
+
   const q = document.getElementById("log-search").value.trim().toLowerCase();
   const filtered = allLogs.filter((ev) => {
     if (logFilter === "hotspot" && ev.egress !== "hotspot") return false;
@@ -449,13 +554,14 @@ function renderLogs() {
         <td class="mono">${esc(ev.target_ip || ev.detail || ev.adapter)}</td>
         <td>${
           canAddHotspot
-            ? `<button class="btn btn-primary btn-xs" onclick="quickAddHotspot('${esc(ev.host)}')">+ 走热点</button>`
+            ? `<button type="button" class="btn btn-primary btn-xs" onclick="quickAddHotspot('${esc(ev.host)}')">+ 走热点</button>`
             : `<span class="hint-text">${esc(ev.adapter)}</span>`
         }</td>
       </tr>`;
     })
     .join("");
-  document.getElementById("logs-tbody").innerHTML = rows || `<tr><td colspan="7" class="hint-text">暂无匹配日志记录</td></tr>`;
+  document.getElementById("logs-tbody").innerHTML =
+    rows || `<tr><td colspan="7" class="empty-cell">暂无匹配日志记录（仅通过 127.0.0.1:17890 且未被客户端 NO_PROXY 绕过的请求会显示在此）</td></tr>`;
 }
 
 window.quickAddHotspot = async function (host) {
@@ -471,9 +577,9 @@ window.quickAddHotspot = async function (host) {
   }
 };
 
-document.querySelectorAll("#log-filter-pills .pill-btn").forEach((b) => {
+document.querySelectorAll("#log-filter-pills .filter-tab").forEach((b) => {
   b.addEventListener("click", () => {
-    document.querySelectorAll("#log-filter-pills .pill-btn").forEach((x) => x.classList.remove("active"));
+    document.querySelectorAll("#log-filter-pills .filter-tab").forEach((x) => x.classList.remove("active"));
     b.classList.add("active");
     logFilter = b.dataset.filter;
     renderLogs();
@@ -486,7 +592,9 @@ document.getElementById("btn-logs-clear").addEventListener("click", async () => 
   renderLogs();
 });
 
+// ============================================
 // Apps Page
+// ============================================
 const MODE_LABELS = {
   both: "环境变量 + 启动参数双注入",
   chromium: "Chromium 启动参数",
@@ -499,7 +607,15 @@ function renderApps(apps) {
     .map(
       (a) => `<div class="app-card">
         <div class="app-card-top">
-          <div class="app-name">${esc(a.name)}</div>
+          <div class="app-name-row">
+            <span class="app-icon-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="4" width="16" height="16" rx="3" />
+                <path d="m10 9 5 3-5 3V9z" />
+              </svg>
+            </span>
+            <div class="app-name">${esc(a.name)}</div>
+          </div>
           <span class="badge badge-blue">${esc(MODE_LABELS[a.mode] || a.mode)}</span>
         </div>
         <div class="app-path">${esc(a.exe_path)}</div>
@@ -508,10 +624,10 @@ function renderApps(apps) {
           ${a.extra_args ? `<span class="badge badge-gray">参数: ${esc(a.extra_args)}</span>` : ""}
         </div>
         <div class="app-actions">
-          <button class="btn btn-primary btn-sm" onclick="launchApp('${esc(a.id)}')">启动</button>
-          <button class="btn btn-secondary btn-sm" onclick="createAppShortcut('${esc(a.id)}')">建桌面快捷方式</button>
-          <button class="btn btn-secondary btn-sm" onclick="openEditApp('${esc(a.id)}')">编辑</button>
-          <button class="btn btn-secondary btn-sm" onclick="deleteApp('${esc(a.id)}')">删除</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="launchApp('${esc(a.id)}')">启动</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="createAppShortcut('${esc(a.id)}')">建桌面快捷方式</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="openEditApp('${esc(a.id)}')">编辑</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="deleteApp('${esc(a.id)}')">删除</button>
         </div>
       </div>`
     )
@@ -614,6 +730,7 @@ document.querySelectorAll("[data-close]").forEach((btn) => {
 });
 
 // Boot & polling
+applyAppearance("system", "default");
 refreshStatus();
 pollLogs();
 pollTimer = setInterval(() => {

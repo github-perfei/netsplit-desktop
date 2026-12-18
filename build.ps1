@@ -17,6 +17,7 @@ $OutExe = Join-Path $DistDir 'NetSplit.exe'
 $TmpExe = Join-Path $DistDir 'NetSplit.tmp.exe'
 
 $IcoPath = Join-Path $ProjectDir 'assets\netsplit.ico'
+$ManifestPath = Join-Path $ProjectDir 'assets\netsplit.manifest'
 $SysoPath = Join-Path $ProjectDir 'cmd\netsplit\rsrc_windows_amd64.syso'
 
 $env:CGO_ENABLED = '0'
@@ -26,12 +27,22 @@ if (-not $env:GOPROXY) { $env:GOPROXY = 'https://goproxy.cn,direct' }
 
 Push-Location $ProjectDir
 try {
-    if (Test-Path $IcoPath) {
-        $needSyso = (-not (Test-Path $SysoPath)) -or ((Get-Item $IcoPath).LastWriteTime -gt (Get-Item $SysoPath).LastWriteTime)
+    if ((Test-Path $IcoPath) -or (Test-Path $ManifestPath)) {
+        $needSyso = -not (Test-Path $SysoPath)
+        if (-not $needSyso -and (Test-Path $IcoPath) -and ((Get-Item $IcoPath).LastWriteTime -gt (Get-Item $SysoPath).LastWriteTime)) {
+            $needSyso = $true
+        }
+        if (-not $needSyso -and (Test-Path $ManifestPath) -and ((Get-Item $ManifestPath).LastWriteTime -gt (Get-Item $SysoPath).LastWriteTime)) {
+            $needSyso = $true
+        }
         if ($needSyso) {
-            Write-Output 'Embedding icon resource (.syso)...'
-            & $GoExe run github.com/akavel/rsrc@v0.10.2 -ico $IcoPath -o $SysoPath
-            if ($LASTEXITCODE -ne 0) { throw 'Failed to generate .syso icon resource' }
+            Write-Output 'Embedding icon & High-DPI manifest resource (.syso)...'
+            $rsrcArgs = @('run', 'github.com/akavel/rsrc@v0.10.2', '-arch', 'amd64')
+            if (Test-Path $IcoPath) { $rsrcArgs += @('-ico', $IcoPath) }
+            if (Test-Path $ManifestPath) { $rsrcArgs += @('-manifest', $ManifestPath) }
+            $rsrcArgs += @('-o', $SysoPath)
+            & $GoExe @rsrcArgs
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to generate .syso resource' }
         }
     }
 

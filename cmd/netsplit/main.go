@@ -33,6 +33,8 @@ var (
 )
 
 func main() {
+	ui.EnableHighDPI()
+
 	flagUI := flag.Bool("ui", false, "Run WebView2 UI window subprocess")
 	flagUIURL := flag.String("ui-url", "", "WebView2 target URL")
 	flagMinimized := flag.Bool("minimized", false, "Start minimized in system tray")

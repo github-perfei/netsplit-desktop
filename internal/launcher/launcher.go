@@ -338,13 +338,6 @@ func CreateShortcut(lnkPath, targetPath, args, workingDir, iconPath, description
 }
 
 func DesktopDir() string {
-	up := os.Getenv("USERPROFILE")
-	if up != "" {
-		cand := filepath.Join(up, "Desktop")
-		if _, err := os.Stat(cand); err == nil {
-			return cand
-		}
-	}
 	ps := `[Environment]::GetFolderPath('Desktop')`
 	cmd := exec.Command("powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps)
 	cmd.SysProcAttr = &windows.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
@@ -352,7 +345,16 @@ func DesktopDir() string {
 	if err == nil {
 		p := strings.TrimSpace(string(out))
 		if p != "" {
-			return p
+			if _, statErr := os.Stat(p); statErr == nil {
+				return p
+			}
+		}
+	}
+	up := os.Getenv("USERPROFILE")
+	if up != "" {
+		cand := filepath.Join(up, "Desktop")
+		if _, err := os.Stat(cand); err == nil {
+			return cand
 		}
 	}
 	return "."

@@ -51,7 +51,8 @@ type RoutingConfig struct {
 }
 
 type UIConfig struct {
-	Theme              string `json:"theme"`
+	Theme              string `json:"theme"`       // "system" | "light" | "dark"
+	ThemeColor         string `json:"theme_color"` // "default" | "nord" | "tokyo-night" | "catppuccin" | "gruvbox" | "everforest"
 	StartProxyOnLaunch bool   `json:"start_proxy_on_launch"`
 }
 
@@ -134,7 +135,8 @@ func DefaultConfig() Config {
 			LogRoutes:            true,
 		},
 		UI: UIConfig{
-			Theme:              "light",
+			Theme:              "system",
+			ThemeColor:         "default",
 			StartProxyOnLaunch: true,
 		},
 	}
@@ -215,8 +217,17 @@ func normalizeConfig(cfg *Config) {
 	if cfg.Routing.Mode == "" {
 		cfg.Routing.Mode = "strict_whitelist"
 	}
-	if cfg.UI.Theme != "dark" && cfg.UI.Theme != "light" {
-		cfg.UI.Theme = "light"
+	switch strings.ToLower(strings.TrimSpace(cfg.UI.Theme)) {
+	case "system", "light", "dark":
+		cfg.UI.Theme = strings.ToLower(strings.TrimSpace(cfg.UI.Theme))
+	default:
+		cfg.UI.Theme = "system"
+	}
+	switch strings.ToLower(strings.TrimSpace(cfg.UI.ThemeColor)) {
+	case "default", "nord", "tokyo-night", "catppuccin", "gruvbox", "everforest":
+		cfg.UI.ThemeColor = strings.ToLower(strings.TrimSpace(cfg.UI.ThemeColor))
+	default:
+		cfg.UI.ThemeColor = "default"
 	}
 }
 

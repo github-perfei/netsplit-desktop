@@ -53,3 +53,39 @@ func TestExtractDomainAndRulesCRUD(t *testing.T) {
 		t.Fatalf("RemoveDomain failed: %v", err)
 	}
 }
+
+func TestUIThemeNormalization(t *testing.T) {
+	tmpPath := filepath.Join(t.TempDir(), "config.json")
+	st, err := config.LoadStore(tmpPath)
+	if err != nil {
+		t.Fatalf("LoadStore: %v", err)
+	}
+
+	def := st.Get()
+	if def.UI.Theme != "system" || def.UI.ThemeColor != "default" {
+		t.Fatalf("unexpected default UI config: %+v", def.UI)
+	}
+
+	def.UI.Theme = "DARK"
+	def.UI.ThemeColor = "tokyo-night"
+	if err := st.Save(def); err != nil {
+		t.Fatalf("Save valid UI config: %v", err)
+	}
+	got := st.Get()
+	if got.UI.Theme != "dark" || got.UI.ThemeColor != "tokyo-night" {
+		t.Fatalf("expected normalized dark/tokyo-night, got %+v", got.UI)
+	}
+
+	got.UI.Theme = "invalid-theme"
+	got.UI.ThemeColor = "unknown-pack"
+	if err := st.Save(got); err != nil {
+		t.Fatalf("Save invalid UI config: %v", err)
+	}
+	reloaded, err := config.LoadStore(tmpPath)
+	if err != nil {
+		t.Fatalf("Reload: %v", err)
+	}
+	if reloaded.Get().UI.Theme != "system" || reloaded.Get().UI.ThemeColor != "default" {
+		t.Fatalf("expected fallback system/default, got %+v", reloaded.Get().UI)
+	}
+}

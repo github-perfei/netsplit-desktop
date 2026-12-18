@@ -128,7 +128,8 @@
     "log_routes": true
   },
   "ui": {
-    "theme": "light",
+    "theme": "system",
+    "theme_color": "default",
     "start_proxy_on_launch": true
   },
   "custom_apps": [
