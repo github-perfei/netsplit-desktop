@@ -17,8 +17,12 @@ type EgressConfig struct {
 	CompanyWifiSSID      string `json:"company_wifi_ssid"`      // e.g. "office"
 	ExternalMode         string `json:"external_mode"`          // "wifi_hotspot" | "usb_tether" | "upstream_proxy"
 	WlanInterface        string `json:"wlan_interface"`         // e.g. "WLAN"
-	UsbAdapterAlias      string `json:"usb_adapter_alias"`      // empty = auto-detect RNDIS/USB
+	UsbAdapterAlias      string `json:"usb_adapter_alias"`      // empty = auto-detect RNDIS/NCM/USB
 	UpstreamProxyURL     string `json:"upstream_proxy_url"`     // e.g. "http://127.0.0.1:7890" or "socks5://127.0.0.1:7890"
+	AdbAutoForward       bool   `json:"adb_auto_forward"`       // auto-detect USB phone and run `adb forward` in upstream_proxy mode
+	AdbLocalPort         int    `json:"adb_local_port"`         // default 7890
+	AdbRemotePort        int    `json:"adb_remote_port"`        // default 7890
+	AdbExePath           string `json:"adb_exe_path"`           // empty = auto-detect adb.exe from PATH / common SDK paths
 }
 
 type NetworkProfile struct {
@@ -112,6 +116,10 @@ func DefaultConfig() Config {
 			WlanInterface:        "WLAN",
 			UsbAdapterAlias:      "",
 			UpstreamProxyURL:     "http://127.0.0.1:7890",
+			AdbAutoForward:       false,
+			AdbLocalPort:         7890,
+			AdbRemotePort:        7890,
+			AdbExePath:           "",
 		},
 		Networks: NetworksConfig{
 			Company: NetworkProfile{Label: "公司WiFi(office)", SSID: "office", Profiles: []string{"office"}},
@@ -199,6 +207,13 @@ func normalizeConfig(cfg *Config) {
 	if cfg.Egress.CompanyMode == "" {
 		cfg.Egress.CompanyMode = "auto"
 	}
+	if cfg.Egress.AdbLocalPort <= 0 || cfg.Egress.AdbLocalPort > 65535 {
+		cfg.Egress.AdbLocalPort = 7890
+	}
+	if cfg.Egress.AdbRemotePort <= 0 || cfg.Egress.AdbRemotePort > 65535 {
+		cfg.Egress.AdbRemotePort = 7890
+	}
+	cfg.Egress.AdbExePath = strings.TrimSpace(cfg.Egress.AdbExePath)
 	if cfg.Proxy.Host == "" {
 		cfg.Proxy.Host = "127.0.0.1"
 	}

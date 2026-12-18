@@ -40,13 +40,37 @@ func isUsableIPv4(ip net.IP) bool {
 	return true
 }
 
-func classifyAdapterKind(ifType uint32, alias, desc string) string {
+func isPhoneTetherAdapter(alias, desc string) bool {
 	lower := strings.ToLower(alias + " " + desc)
-	if strings.Contains(lower, "rndis") ||
-		strings.Contains(lower, "android") ||
-		strings.Contains(lower, "iphone") ||
+	keywords := []string{
+		"rndis",
+		"remote ndis",
+		"远程 ndis",
+		"远程ndis",
+		"usbncm",
+		"usb ncm",
+		"cdc ncm",
+		"internet sharing",
+		"网络共享",
+		"android",
+		"iphone",
+		"apple mobile",
+		"mobile device ethernet",
+		"tether",
+	}
+	for _, kw := range keywords {
+		if strings.Contains(lower, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// ClassifyAdapterKind classifies a Windows adapter into "usb" | "wifi" | "tunnel" | "ethernet" | "other".
+func ClassifyAdapterKind(ifType uint32, alias, desc string) string {
+	lower := strings.ToLower(alias + " " + desc)
+	if isPhoneTetherAdapter(alias, desc) ||
 		strings.Contains(lower, "mobile") ||
-		strings.Contains(lower, "tether") ||
 		strings.Contains(lower, "usb ethernet") ||
 		strings.Contains(lower, "usb gbe") {
 		return "usb"
@@ -128,7 +152,7 @@ func ListIPv4Adapters() ([]AdapterInfo, error) {
 			Description: desc,
 			IfIndex:     aa.IfIndex,
 			IfType:      aa.IfType,
-			Kind:        classifyAdapterKind(aa.IfType, alias, desc),
+			Kind:        ClassifyAdapterKind(aa.IfType, alias, desc),
 			IsUp:        isUp,
 			IPv4:        ipv4,
 			DNSServers:  dnsList,
@@ -152,26 +176,41 @@ func GetAdapterByAlias(alias string) (*AdapterInfo, error) {
 	return nil, nil
 }
 
-// FindUSBTetherAdapter finds an active USB/RNDIS tethering adapter (by explicit alias or heuristic).
+// SelectUSBTetherAdapter selects the best USB tethering adapter from a snapshot list.
+// When explicitAlias is empty, genuine phone tethering adapters (Remote NDIS / UsbNcm / Android / iPhone)
+// are preferred over generic USB Ethernet dongles (e.g. Realtek USB GbE).
+func SelectUSBTetherAdapter(list []AdapterInfo, explicitAlias string) *AdapterInfo {
+	if explicitAlias != "" {
+		for i := range list {
+			if strings.EqualFold(list[i].Alias, explicitAlias) {
+				cp := list[i]
+				return &cp
+			}
+		}
+		return nil
+	}
+	for i := range list {
+		if list[i].IsUp && list[i].IPv4 != "" && isPhoneTetherAdapter(list[i].Alias, list[i].Description) {
+			cp := list[i]
+			return &cp
+		}
+	}
+	for i := range list {
+		if list[i].Kind == "usb" && list[i].IsUp && list[i].IPv4 != "" {
+			cp := list[i]
+			return &cp
+		}
+	}
+	return nil
+}
+
+// FindUSBTetherAdapter finds an active USB/RNDIS/NCM tethering adapter (by explicit alias or heuristic).
 func FindUSBTetherAdapter(explicitAlias string) (*AdapterInfo, error) {
 	list, err := ListIPv4Adapters()
 	if err != nil {
 		return nil, err
 	}
-	if explicitAlias != "" {
-		for i := range list {
-			if strings.EqualFold(list[i].Alias, explicitAlias) {
-				return &list[i], nil
-			}
-		}
-		return nil, nil
-	}
-	for i := range list {
-		if list[i].Kind == "usb" && list[i].IsUp && list[i].IPv4 != "" {
-			return &list[i], nil
-		}
-	}
-	return nil, nil
+	return SelectUSBTetherAdapter(list, explicitAlias), nil
 }
 
 // DialControlForInterface returns a net.Dialer.Control callback that locks an IPv4 socket

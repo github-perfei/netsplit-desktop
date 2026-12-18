@@ -6,7 +6,11 @@
     "external_mode": "wifi_hotspot",
     "wlan_interface": "WLAN",
     "usb_adapter_alias": "",
-    "upstream_proxy_url": "http://127.0.0.1:7890"
+    "upstream_proxy_url": "http://127.0.0.1:7890",
+    "adb_auto_forward": false,
+    "adb_local_port": 7890,
+    "adb_remote_port": 7890,
+    "adb_exe_path": ""
   },
   "networks": {
     "company": {

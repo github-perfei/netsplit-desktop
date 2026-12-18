@@ -227,6 +227,7 @@ async function refreshStatus() {
     document.getElementById("wlan-live-box").textContent = wlan.is_connected
       ? `${wlan.ssid} (${wlan.signal || "已连接"})`
       : "未连接";
+    renderAdbStatus(st.adb_status, data.config.egress);
 
     const btnWifi = document.getElementById("btn-wifi-toggle");
     btnWifi.disabled = !!data.wifi_busy;
@@ -256,9 +257,92 @@ async function refreshStatus() {
       syncConfigForms(data.config);
       renderRules(data.config.routing);
       renderApps(data.config.custom_apps || []);
+    } else {
+      syncAdapterSelects(data.config, true);
     }
   } catch (e) {
     console.error(e);
+  }
+}
+
+let lastEthOptionsSig = "";
+let lastUsbOptionsSig = "";
+
+function syncAdapterSelects(cfg, preserveSelection) {
+  const ethSel = document.getElementById("cfg-company-eth");
+  const curEth = preserveSelection ? ethSel.value : cfg.egress.company_ethernet_alias || "以太网";
+  const ethNames = new Set();
+  if (curEth) ethNames.add(curEth);
+  if (cfg.egress.company_ethernet_alias) ethNames.add(cfg.egress.company_ethernet_alias);
+  currentAdapters.forEach((a) => {
+    if (a.kind === "ethernet" || a.alias.includes("以太网")) ethNames.add(a.alias);
+  });
+  const ethList = Array.from(ethNames);
+  const ethSig = ethList.join("|") + "::" + curEth;
+  if (document.activeElement !== ethSel && ethSig !== lastEthOptionsSig) {
+    lastEthOptionsSig = ethSig;
+    ethSel.innerHTML = ethList
+      .map((n) => `<option value="${esc(n)}" ${n === curEth ? "selected" : ""}>${esc(n)}</option>`)
+      .join("");
+    ethSel.value = curEth;
+  }
+
+  const usbSel = document.getElementById("cfg-usb-alias");
+  const curUsb = preserveSelection ? usbSel.value : cfg.egress.usb_adapter_alias || "";
+  const sortedAdapters = [...currentAdapters].sort((a, b) => {
+    const score = (x) => (x.kind === "usb" ? 4 : 0) + (x.is_up ? 2 : 0) + (x.ipv4 ? 1 : 0);
+    return score(b) - score(a);
+  });
+  const usbSig =
+    sortedAdapters.map((a) => `${a.alias}:${a.description}:${a.kind}:${a.is_up}:${a.ipv4}`).join("|") +
+    "::" +
+    curUsb;
+  if (document.activeElement !== usbSel && usbSig !== lastUsbOptionsSig) {
+    lastUsbOptionsSig = usbSig;
+    const opts = [`<option value="">自动识别 (Remote NDIS / UsbNcm 手机共享网卡)</option>`];
+    let hasCurUsb = curUsb === "";
+    sortedAdapters.forEach((a) => {
+      if (a.alias === curUsb) hasCurUsb = true;
+      const statusTag = a.is_up && a.ipv4 ? `已连接 ${a.ipv4}` : a.is_up ? "已连接" : "断开";
+      const kindTag = a.kind === "usb" ? "USB · " : "";
+      opts.push(
+        `<option value="${esc(a.alias)}" ${a.alias === curUsb ? "selected" : ""}>${esc(a.alias)} — ${esc(a.description)} (${kindTag}${statusTag})</option>`
+      );
+    });
+    if (!hasCurUsb) {
+      opts.push(`<option value="${esc(curUsb)}" selected>${esc(curUsb)} (当前未插入)</option>`);
+    }
+    usbSel.innerHTML = opts.join("");
+    usbSel.value = curUsb;
+  }
+}
+
+function renderAdbStatus(adbSt, egressCfg) {
+  const badge = document.getElementById("adb-status-badge");
+  const text = document.getElementById("adb-status-text");
+  if (!badge || !text) return;
+
+  const autoOn = !!(egressCfg && egressCfg.adb_auto_forward);
+  if (!autoOn && !adbSt) {
+    badge.className = "badge badge-gray";
+    badge.textContent = "未启用";
+    text.textContent = "勾选后插拔数据线自动执行 adb forward";
+    return;
+  }
+  if (!adbSt) {
+    badge.className = "badge badge-amber";
+    badge.textContent = "检测中";
+    text.textContent = "正在检测手机 USB 调试连接...";
+    return;
+  }
+  if (adbSt.forwarded) {
+    badge.className = "badge badge-green";
+    badge.textContent = "已转发";
+    text.textContent = adbSt.message || `${adbSt.device_id} (tcp:${adbSt.local_port} → ${adbSt.remote_port})`;
+  } else {
+    badge.className = "badge badge-amber";
+    badge.textContent = adbSt.available ? "等待手机" : "未装 ADB";
+    text.textContent = adbSt.message || "未检测到已连接 USB 调试的手机";
   }
 }
 
@@ -268,30 +352,17 @@ function syncConfigForms(cfg) {
   document.getElementById("cfg-company-ssid").value = cfg.egress.company_wifi_ssid || "office";
   document.getElementById("cfg-wlan-iface").value = cfg.egress.wlan_interface || "WLAN";
   document.getElementById("cfg-upstream-url").value = cfg.egress.upstream_proxy_url || "http://127.0.0.1:7890";
+  document.getElementById("chk-adb-auto").checked = !!cfg.egress.adb_auto_forward;
+  document.getElementById("cfg-adb-local-port").value = cfg.egress.adb_local_port || 7890;
+  document.getElementById("cfg-adb-remote-port").value = cfg.egress.adb_remote_port || 7890;
 
   document.getElementById("chk-auto-reconnect").checked = !!cfg.proxy.auto_reconnect_hotspot;
   document.getElementById("chk-require-ssid").checked = !!cfg.proxy.require_hotspot_ssid;
   setExternalModeUI(cfg.egress.external_mode || "wifi_hotspot");
 
-  const ethSel = document.getElementById("cfg-company-eth");
-  const curEth = cfg.egress.company_ethernet_alias || "以太网";
-  const ethNames = new Set([curEth]);
-  currentAdapters.forEach((a) => {
-    if (a.kind === "ethernet" || a.alias.includes("以太网")) ethNames.add(a.alias);
-  });
-  ethSel.innerHTML = Array.from(ethNames)
-    .map((n) => `<option value="${esc(n)}" ${n === curEth ? "selected" : ""}>${esc(n)}</option>`)
-    .join("");
-
-  const usbSel = document.getElementById("cfg-usb-alias");
-  const curUsb = cfg.egress.usb_adapter_alias || "";
-  const opts = [`<option value="">自动识别 (Remote NDIS / USB 共享网卡)</option>`];
-  currentAdapters.forEach((a) => {
-    opts.push(
-      `<option value="${esc(a.alias)}" ${a.alias === curUsb ? "selected" : ""}>${esc(a.alias)} — ${esc(a.description)}</option>`
-    );
-  });
-  usbSel.innerHTML = opts.join("");
+  lastEthOptionsSig = "";
+  lastUsbOptionsSig = "";
+  syncAdapterSelects(cfg, false);
 }
 
 // ============================================
@@ -326,6 +397,8 @@ document.getElementById("btn-wifi-toggle").addEventListener("click", async () =>
 
 async function saveEgressAndProxy() {
   if (!currentConfig) return;
+  const localPort = parseInt(document.getElementById("cfg-adb-local-port").value, 10) || 7890;
+  const remotePort = parseInt(document.getElementById("cfg-adb-remote-port").value, 10) || 7890;
   const payload = {
     egress: {
       company_mode: document.getElementById("cfg-company-mode").value,
@@ -334,7 +407,11 @@ async function saveEgressAndProxy() {
       external_mode: currentExternalMode,
       wlan_interface: document.getElementById("cfg-wlan-iface").value.trim() || "WLAN",
       usb_adapter_alias: document.getElementById("cfg-usb-alias").value,
-      upstream_proxy_url: document.getElementById("cfg-upstream-url").value.trim() || "http://127.0.0.1:7890",
+      upstream_proxy_url: document.getElementById("cfg-upstream-url").value.trim() || `http://127.0.0.1:${localPort}`,
+      adb_auto_forward: document.getElementById("chk-adb-auto").checked,
+      adb_local_port: localPort,
+      adb_remote_port: remotePort,
+      adb_exe_path: (currentConfig.egress && currentConfig.egress.adb_exe_path) || "",
     },
     proxy: Object.assign({}, currentConfig.proxy, {
       auto_reconnect_hotspot: document.getElementById("chk-auto-reconnect").checked,
@@ -354,6 +431,25 @@ async function saveEgressAndProxy() {
 document.getElementById("btn-save-egress").addEventListener("click", saveEgressAndProxy);
 document.getElementById("chk-auto-reconnect").addEventListener("change", saveEgressAndProxy);
 document.getElementById("chk-require-ssid").addEventListener("change", saveEgressAndProxy);
+document.getElementById("chk-adb-auto").addEventListener("change", saveEgressAndProxy);
+
+document.getElementById("btn-adb-forward").addEventListener("click", async () => {
+  const btn = document.getElementById("btn-adb-forward");
+  btn.disabled = true;
+  btn.textContent = "重连中...";
+  try {
+    const r = await api("/api/adb/forward", { method: "POST" });
+    const st = r.adb_status;
+    renderAdbStatus(st, currentConfig && currentConfig.egress);
+    toast(st && st.message ? st.message : "ADB 转发已刷新", st && st.forwarded ? "success" : "error");
+    refreshStatus();
+  } catch (e) {
+    toast(e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "立即重连转发";
+  }
+});
 
 document.getElementById("chk-autostart").addEventListener("change", async (ev) => {
   try {

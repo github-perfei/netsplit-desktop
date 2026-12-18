@@ -36,3 +36,51 @@ func TestParseWlanAndChooseTarget(t *testing.T) {
 		t.Fatalf("expected toggle from office to %s, got %s", cfg.Networks.Hotspot.SSID, target.SSID)
 	}
 }
+
+func TestClassifyAndSelectUSBTetherAdapter(t *testing.T) {
+	cases := []struct {
+		ifType uint32
+		alias  string
+		desc   string
+		want   string
+	}{
+		{6, "以太网 3", "Remote NDIS based Internet Sharing Device", "usb"},
+		{6, "以太网 4", "远程 NDIS 兼容设备", "usb"},
+		{6, "以太网 5", "UsbNcm Host Device", "usb"},
+		{6, "以太网 6", "CDC NCM Ethernet", "usb"},
+		{6, "以太网 7", "Apple Mobile Device Ethernet", "usb"},
+		{6, "以太网", "Intel(R) Ethernet Connection (23) I219-V", "ethernet"},
+		{71, "WLAN", "Intel(R) Wi-Fi 6E AX211 160MHz", "wifi"},
+	}
+	for _, tc := range cases {
+		if got := winnet.ClassifyAdapterKind(tc.ifType, tc.alias, tc.desc); got != tc.want {
+			t.Errorf("ClassifyAdapterKind(%d, %q, %q) = %q, want %q", tc.ifType, tc.alias, tc.desc, got, tc.want)
+		}
+	}
+
+	adapters := []winnet.AdapterInfo{
+		{Alias: "以太网", Description: "Intel(R) Ethernet Connection (23) I219-V", Kind: "ethernet", IsUp: true, IPv4: "10.0.0.10"},
+		{Alias: "以太网 2", Description: "Realtek(R) USB GbE Family Controller", Kind: "usb", IsUp: true, IPv4: "10.0.0.20"},
+		{Alias: "以太网 3", Description: "UsbNcm Host Device", Kind: "usb", IsUp: true, IPv4: "192.168.42.10"},
+	}
+	got := winnet.SelectUSBTetherAdapter(adapters, "")
+	if got == nil || got.Alias != "以太网 3" {
+		t.Fatalf("expected UsbNcm phone tether adapter '以太网 3' over generic USB GbE, got %+v", got)
+	}
+
+	adaptersRemoteNDIS := []winnet.AdapterInfo{
+		{Alias: "以太网", Description: "Intel(R) Ethernet Connection (23) I219-V", Kind: "ethernet", IsUp: true, IPv4: "10.0.0.10"},
+		{Alias: "以太网 4", Description: "Remote NDIS based Internet Sharing Device", Kind: "usb", IsUp: true, IPv4: "192.168.42.12"},
+	}
+	got = winnet.SelectUSBTetherAdapter(adaptersRemoteNDIS, "")
+	if got == nil || got.Alias != "以太网 4" {
+		t.Fatalf("expected Remote NDIS adapter '以太网 4', got %+v", got)
+	}
+
+	if got = winnet.SelectUSBTetherAdapter(adaptersRemoteNDIS, "以太网 2"); got != nil {
+		t.Fatalf("expected nil for missing explicit alias, got %+v", got)
+	}
+	if got = winnet.SelectUSBTetherAdapter(adaptersRemoteNDIS, "以太网 4"); got == nil || got.Alias != "以太网 4" {
+		t.Fatalf("expected explicit alias match '以太网 4', got %+v", got)
+	}
+}

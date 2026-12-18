@@ -85,6 +85,7 @@ func (s *Server) Start() error {
 	mux.HandleFunc("/api/status", s.auth(s.handleStatus))
 	mux.HandleFunc("/api/proxy/toggle", s.auth(s.handleProxyToggle))
 	mux.HandleFunc("/api/wifi/toggle", s.auth(s.handleWifiToggle))
+	mux.HandleFunc("/api/adb/forward", s.auth(s.handleAdbForward))
 	mux.HandleFunc("/api/config", s.auth(s.handleConfig))
 	mux.HandleFunc("/api/rules/add", s.auth(s.handleRuleAdd))
 	mux.HandleFunc("/api/rules/remove", s.auth(s.handleRuleRemove))
@@ -271,6 +272,22 @@ func (s *Server) handleWifiToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": res})
+}
+
+func (s *Server) handleAdbForward(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST only"})
+		return
+	}
+	st := s.proxySrv.SyncAdbForward(true)
+	if s.onSyncUI != nil {
+		s.onSyncUI()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"adb_status": st,
+		"stats":      s.proxySrv.Stats(),
+	})
 }
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {

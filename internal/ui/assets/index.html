@@ -266,7 +266,7 @@
 
               <div id="ext-opt-usb" class="ext-opt hidden">
                 <div class="form-row">
-                  <label>手机 USB 共享网卡（留空自动识别 RNDIS）</label>
+                  <label>手机 USB 共享网卡（留空自动识别 RNDIS / UsbNcm）</label>
                   <select id="cfg-usb-alias"></select>
                 </div>
               </div>
@@ -275,6 +275,29 @@
                 <div class="form-row">
                   <label>上游代理地址（如 adb forward 端口或手机局域网代理）</label>
                   <input type="text" id="cfg-upstream-url" placeholder="http://127.0.0.1:7890 或 socks5://127.0.0.1:7890" />
+                </div>
+                <div class="adb-panel">
+                  <div class="adb-panel-head">
+                    <label class="switch-item">
+                      <input type="checkbox" id="chk-adb-auto" />
+                      <span>自动检测手机 USB 插拔并执行 adb forward</span>
+                    </label>
+                    <button class="btn btn-secondary btn-xs" id="btn-adb-forward" type="button">立即重连转发</button>
+                  </div>
+                  <div class="two-col adb-ports-row" id="adb-ports-row">
+                    <div class="form-row">
+                      <label>电脑本地端口</label>
+                      <input type="number" id="cfg-adb-local-port" min="1" max="65535" placeholder="7890" />
+                    </div>
+                    <div class="form-row">
+                      <label>手机代理端口</label>
+                      <input type="number" id="cfg-adb-remote-port" min="1" max="65535" placeholder="7890" />
+                    </div>
+                  </div>
+                  <div class="adb-status-row" id="adb-status-row">
+                    <span class="badge badge-gray" id="adb-status-badge">未启用</span>
+                    <span class="adb-status-text mono" id="adb-status-text">开启后插线自动建立 USB 端口转发</span>
+                  </div>
                 </div>
               </div>
 

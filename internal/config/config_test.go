@@ -88,4 +88,16 @@ func TestUIThemeNormalization(t *testing.T) {
 	if reloaded.Get().UI.Theme != "system" || reloaded.Get().UI.ThemeColor != "default" {
 		t.Fatalf("expected fallback system/default, got %+v", reloaded.Get().UI)
 	}
+
+	reloadedCfg := reloaded.Get()
+	reloadedCfg.Egress.AdbAutoForward = true
+	reloadedCfg.Egress.AdbLocalPort = 0
+	reloadedCfg.Egress.AdbRemotePort = 70000
+	if err := reloaded.Save(reloadedCfg); err != nil {
+		t.Fatalf("Save adb config: %v", err)
+	}
+	gotAdb := reloaded.Get().Egress
+	if !gotAdb.AdbAutoForward || gotAdb.AdbLocalPort != 7890 || gotAdb.AdbRemotePort != 7890 {
+		t.Fatalf("expected normalized adb ports 7890/7890, got %+v", gotAdb)
+	}
 }

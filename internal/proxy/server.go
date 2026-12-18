@@ -46,10 +46,11 @@ type ProxyStats struct {
 	TotalBlocked    uint64 `json:"total_blocked"`
 	ActiveHotspot   int64  `json:"active_hotspot"`
 	ActiveCompany   int64  `json:"active_company"`
-	ExternalMode    string `json:"external_mode"`
-	CompanySource   string `json:"company_source"`
-	ExternalSource  string `json:"external_source"`
-	MetricWarning   string `json:"metric_warning"`
+	ExternalMode   string            `json:"external_mode"`
+	CompanySource  string            `json:"company_source"`
+	ExternalSource string            `json:"external_source"`
+	MetricWarning  string            `json:"metric_warning"`
+	AdbStatus      *winnet.AdbStatus `json:"adb_status,omitempty"`
 }
 
 type eventRing struct {
@@ -127,6 +128,9 @@ type Server struct {
 	companySource  string
 	externalSource string
 	metricWarning  string
+	adbStatus      *winnet.AdbStatus
+
+	adbMu sync.Mutex
 }
 
 func NewServer(store *config.Store) *Server {
@@ -176,6 +180,13 @@ func (s *Server) ReloadRules() {
 	s.dns.ClearScope("")
 	s.logf("[INFO] Rules hot-reloaded: strict_company=%d hotspot_whitelist=%d external_mode=%s",
 		len(cfg.Routing.StrictCompanyDomains), len(cfg.Routing.HotspotDomains), cfg.Egress.ExternalMode)
+	if cfg.Egress.ExternalMode == "upstream_proxy" && cfg.Egress.AdbAutoForward {
+		go s.SyncAdbForward(false)
+	} else {
+		s.statusMu.Lock()
+		s.adbStatus = nil
+		s.statusMu.Unlock()
+	}
 }
 
 func (s *Server) logf(format string, args ...any) {
@@ -278,6 +289,11 @@ func (s *Server) Stats() ProxyStats {
 	compSrc := s.companySource
 	extSrc := s.externalSource
 	warn := s.metricWarning
+	var adbCopy *winnet.AdbStatus
+	if s.adbStatus != nil {
+		cp := *s.adbStatus
+		adbCopy = &cp
+	}
 	s.statusMu.RUnlock()
 
 	return ProxyStats{
@@ -292,6 +308,7 @@ func (s *Server) Stats() ProxyStats {
 		CompanySource:  compSrc,
 		ExternalSource: extSrc,
 		MetricWarning:  warn,
+		AdbStatus:      adbCopy,
 	}
 }
 
@@ -348,7 +365,7 @@ func (s *Server) resolveExternalAdapter(cfg config.Config) (winnet.AdapterInfo, 
 			return winnet.AdapterInfo{}, "", err
 		}
 		if usb == nil || !usb.IsUp || usb.IPv4 == "" {
-			return winnet.AdapterInfo{}, "", errors.New("未检测到可用的手机 USB 网络共享 (RNDIS) 网卡")
+			return winnet.AdapterInfo{}, "", errors.New("未检测到可用的手机 USB 网络共享 (RNDIS/NCM) 网卡")
 		}
 		return *usb, "usb:" + usb.Alias, nil
 	case "wifi_hotspot", "":
@@ -932,6 +949,7 @@ func (s *Server) watchInterfaces(ctx context.Context) {
 	s.updateStatusSnapshot(cfg, &cAdp, cSrc, &eAdp, eSrc)
 
 	lastReconnect := time.Time{}
+	lastAdbCheck := time.Time{}
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 
@@ -959,6 +977,17 @@ func (s *Server) watchInterfaces(ctx context.Context) {
 				prevExt = curExt
 			}
 
+			if cfg.Egress.ExternalMode == "upstream_proxy" && cfg.Egress.AdbAutoForward {
+				if time.Since(lastAdbCheck) >= 4*time.Second {
+					lastAdbCheck = time.Now()
+					s.SyncAdbForward(false)
+				}
+			} else {
+				s.statusMu.Lock()
+				s.adbStatus = nil
+				s.statusMu.Unlock()
+			}
+
 			s.updateStatusSnapshot(cfg, &cAdp, cSrc, &eAdp, eSrc)
 
 			// Auto-reconnect hotspot R only in wifi_hotspot mode when WLAN is truly disconnected
@@ -973,6 +1002,41 @@ func (s *Server) watchInterfaces(ctx context.Context) {
 	}
 }
 
+// SyncAdbForward checks the connected USB phone and ensures `adb forward` is active.
+func (s *Server) SyncAdbForward(force bool) winnet.AdbStatus {
+	s.adbMu.Lock()
+	defer s.adbMu.Unlock()
+
+	cfg := s.store.Get()
+	st := winnet.EnsureAdbForward(cfg.Egress.AdbExePath, cfg.Egress.AdbLocalPort, cfg.Egress.AdbRemotePort, force)
+
+	s.statusMu.Lock()
+	var prevMsg string
+	var prevForwarded bool
+	if s.adbStatus != nil {
+		prevMsg = s.adbStatus.Message
+		prevForwarded = s.adbStatus.Forwarded
+	}
+	cp := st
+	s.adbStatus = &cp
+	if cfg.Egress.ExternalMode == "upstream_proxy" && cfg.Egress.AdbAutoForward {
+		if st.Forwarded {
+			s.externalSource = fmt.Sprintf("上游代理: %s (ADB 已转发)", cfg.Egress.UpstreamProxyURL)
+		} else {
+			s.externalSource = "未连接"
+		}
+	}
+	s.statusMu.Unlock()
+
+	if st.Changed || st.Forwarded != prevForwarded || st.Message != prevMsg {
+		s.logf("[INFO] ADB forward status: forwarded=%v device=%s msg=%s", st.Forwarded, st.DeviceID, st.Message)
+		if st.Changed || (prevForwarded && !st.Forwarded) {
+			s.evictTunnels("hotspot", "adb forward state changed")
+		}
+	}
+	return st
+}
+
 func (s *Server) updateStatusSnapshot(cfg config.Config, cAdp *winnet.AdapterInfo, cSrc string, eAdp *winnet.AdapterInfo, eSrc string) {
 	compText := "未连接"
 	if cAdp != nil && cAdp.IsUp && cAdp.IPv4 != "" {
@@ -980,7 +1044,18 @@ func (s *Server) updateStatusSnapshot(cfg config.Config, cAdp *winnet.AdapterInf
 	}
 	extText := "未连接"
 	if cfg.Egress.ExternalMode == "upstream_proxy" {
-		extText = "上游代理: " + cfg.Egress.UpstreamProxyURL
+		if cfg.Egress.AdbAutoForward {
+			s.statusMu.RLock()
+			adbSt := s.adbStatus
+			s.statusMu.RUnlock()
+			if adbSt == nil || adbSt.Forwarded {
+				extText = fmt.Sprintf("上游代理: %s (ADB 已转发)", cfg.Egress.UpstreamProxyURL)
+			} else {
+				extText = "未连接"
+			}
+		} else {
+			extText = "上游代理: " + cfg.Egress.UpstreamProxyURL
+		}
 	} else if eAdp != nil && eAdp.IsUp && eAdp.IPv4 != "" {
 		extText = fmt.Sprintf("%s (%s)", eAdp.Alias, eAdp.IPv4)
 	}
